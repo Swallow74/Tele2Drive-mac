@@ -77,6 +77,17 @@ const storage = {
     assert.ok(await ate(() => !index.get('/Fotos') && ![...server.lixo.keys()].some((k) => k.startsWith('/fotos'))));
     ok('rename and delete a folder holding metadata');
 
+    // deleting metadata that is still open: the NFS client renames it to .nfs.* first
+    await fsp.mkdir(path.join(root, 'Aberta'));
+    const aberto = await fsp.open(path.join(root, 'Aberta', '._x'), 'w+');
+    await aberto.write('x'); await aberto.sync();
+    assert.ok(await ate(() => server.lixo.has('/aberta/._x')));
+    await fsp.unlink(path.join(root, 'Aberta', '._x'));
+    await aberto.close();
+    await fsp.rmdir(path.join(root, 'Aberta'));
+    assert.ok(await ate(() => !index.get('/Aberta')));
+    ok('delete metadata while open');
+
     // quit with an upload pending: it must resume on the next mount
     travar = true;
     await fsp.writeFile(path.join(root, 'pendente.bin'), dados);

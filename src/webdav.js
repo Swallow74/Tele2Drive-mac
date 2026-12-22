@@ -24,7 +24,8 @@ const tagParte = (x) => (x.chat ? `${x.chat.type[0]}${x.chat.id || ''}.${x.msgId
  * Finder scatters .DS_Store and AppleDouble (._name) files everywhere. They are kept in memory only:
  * each one would otherwise be a Telegram message. Large ones (real resource forks) are stored normally.
  */
-const LIXO_MAC = /\/(\._[^/]+|\.DS_Store)$/;
+// .nfs.*: what the NFS client renames a file to when it is deleted while still open.
+const LIXO_MAC = /\/(\._[^/]+|\.DS_Store|\.nfs\.[^/]+)$/;
 const LIXO_MAX = 1024 * 1024;
 
 class DriveServer {
