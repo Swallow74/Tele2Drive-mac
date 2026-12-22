@@ -28,6 +28,10 @@ const checks = {
   'ipc limparChaveApi': /ipcMain\.handle\('limparChaveApi'/.test(main),
   'preload exposes key fns': /salvarChaveApi:/.test(preload) && /limparChaveApi:/.test(preload),
   'ipc verificarAtualizacao': /ipcMain\.handle\('verificarAtualizacao'/.test(main),
+  'engine.cancelarTransferencia': /cancelarTransferencia\(id\)\s*\{/.test(engine),
+  'ipc cancelarTransferencia': /ipcMain\.handle\('cancelarTransferencia'/.test(main),
+  'preload exposes cancel fn': /cancelarTransferencia:/.test(preload),
+  'stub-preload knows cancel fn': stub.includes('cancelarTransferencia'),
   'preload exposes update fns': ['verificarAtualizacao:', 'ignorarAtualizacao:', 'abrirAtualizacao:']
     .every((k) => preload.includes(k)),
   'stub-preload knows update fns': ['verificarAtualizacao', 'ignorarAtualizacao', 'abrirAtualizacao']

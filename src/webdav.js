@@ -39,6 +39,10 @@ class DriveServer {
     this.port = 0;
     this.carenciaApagar = 2 * 60 * 1000; // versão antiga de um arquivo substituído: apaga depois de 2 min
     this.active = new Map(); // id -> {type, name, done, total}
+    // Direct mode: after the user cancels from the app, rclone retries the same PUT. Remember the
+    // path briefly so the retry is refused (403, not retried) instead of quietly uploading the file.
+    this.cancelados = new Map(); // path -> expiry (ms)
+    this.carenciaCancelado = 20000;
   }
 
   listen(port = 0) {
@@ -55,9 +59,16 @@ class DriveServer {
   close() { return new Promise((r) => (this.server ? this.server.close(() => r()) : r())); }
 
   _fail(res, e) {
+    if (e && e.cancelado) {
+      // Cancelled by the user (Transfers card) or by the client dropping the connection: the socket
+      // is usually already gone, so there is nothing to answer.
+      if (!res.destroyed && !res.writableEnded) { try { res.writeHead(499, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('Upload cancelled'); } catch { /* socket gone */ } }
+      return;
+    }
     const map = { ENOENT: 404, EEXIST: 412, EISDIR: 405, ENOTDIR: 409, EPERM: 403, EACCES: 403, EINVAL: 400 };
     const code = map[e.code] || 500;
     if (code === 500) this.log('Error:', e.stack || e.message);
+    if (res.destroyed || res.writableEnded) return;
     if (!res.headersSent) { res.writeHead(code, { 'Content-Type': 'text/plain; charset=utf-8' }); }
     res.end(String(e.message || e));
   }
@@ -228,6 +239,18 @@ class DriveServer {
 
   async _put(req, res, p) {
     if (p === '/') { res.writeHead(405); return res.end(); }
+    // Retry of an upload the user just cancelled: refuse with 403 (rclone treats 4xx as permanent and
+    // stops retrying). One-shot: the next copy of the same path is accepted again.
+    const exp = this.cancelados.get(p);
+    if (exp) {
+      this.cancelados.delete(p);
+      if (exp > Date.now()) {
+        this.log('Upload cancelled (retry refused):', p);
+        req.resume();
+        res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8', Connection: 'close' });
+        return res.end('Upload cancelled');
+      }
+    }
     let parent = this.index.get(parentOf(p));
     if (!parent || parent.type !== 'dir') {
       // Some clients (rclone in direct mode) can send the file before the folder's MKCOL lands.
@@ -248,7 +271,17 @@ class DriveServer {
     const chave = this.ganchos.chaveCifra ? this.ganchos.chaveCifra() : null;
     const parts = [];
     const t = this._track('enviando', name, total || 0);
+    t.path = p;
     let ref = null, envio = null, noEnvio = 0, enviadoAntes = 0;
+    let fim = false, cancelado = false, canceladoUsuario = false;
+    // Cancel from the Transfers card in the app: stop sending, drop the parts already finalized and
+    // close the request so the copy client (rclone/Windows) fails right away instead of waiting.
+    t.cancelar = () => {
+      if (cancelado) return;
+      cancelado = true; canceladoUsuario = true; fim = true;
+      if (envio) envio.cancelar();
+      try { req.destroy(); } catch { /* already closed */ }
+    };
     try {
       ref = this.ganchos.canalPara ? await this.ganchos.canalPara(p) : null;
       const abrir = () => {
@@ -269,9 +302,11 @@ class DriveServer {
         parts.push(x);
         envio = null;
       };
-      let fim = false;
       req.on('aborted', () => { fim = true; });
+      // Some resets fire 'close' without 'aborted'; req.complete tells a fully received body apart.
+      req.on('close', () => { if (!req.complete) fim = true; });
       for await (let chunk of req) {
+        if (fim) break;
         while (chunk.length) {
           if (!envio) abrir();
           const take = Math.min(chunk.length, PART_SIZE - noEnvio);
@@ -281,15 +316,22 @@ class DriveServer {
           if (noEnvio >= PART_SIZE) await fechar();
         }
       }
-      if (fim || req.aborted) throw new Error('Upload cancelled');
+      if (fim || req.aborted) { const e = new Error('Upload cancelled'); e.cancelado = true; throw e; }
       if (envio && noEnvio > 0) await fechar();
       const recebido = parts.reduce((a, x) => a + x.size, 0);
       if (total !== null && recebido !== total) throw new Error(`Incomplete upload (${recebido} of ${total} bytes)`);
     } catch (e) {
+      if (cancelado || fim) e.cancelado = true;
       if (envio) envio.cancelar();
       // desfaz o que já subiu
       if (parts.length) this.storage.deleteMessages(parts.map((x) => x.msgId), ref).catch(() => {});
       this._untrack(t);
+      if (canceladoUsuario) {
+        const agora = Date.now();
+        for (const [k, v] of this.cancelados) if (v <= agora) this.cancelados.delete(k);
+        this.cancelados.set(p, agora + this.carenciaCancelado);
+      }
+      if (e.cancelado) this.log('Upload cancelled:', p);
       throw e;
     }
     this._untrack(t);

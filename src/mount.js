@@ -3,8 +3,19 @@
 // Modo principal: rclone + WinFsp (rápido, com cache, sem limite de tamanho).
 // Modo reserva: cliente WebDAV nativo do Windows (net use) — limite de 50 MB por arquivo.
 const { spawn, execFile } = require('child_process');
+const crypto = require('crypto');
 const fs = require('fs');
+const net = require('net');
 const path = require('path');
+
+/** Free loopback port for the rclone remote control (cache mode only). */
+function portaLivre() {
+  return new Promise((resolve, reject) => {
+    const s = net.createServer();
+    s.once('error', reject);
+    s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => resolve(p)); });
+  });
+}
 
 function winfspInstalled() {
   const candidates = [
@@ -73,6 +84,7 @@ class Mounter {
     this.proc = null;
     this.mode = null;
     this.letter = null;
+    this.rc = null; // { url, auth } remote control of the rclone mount (cache mode only)
   }
 
   _emptyConf() { const p = path.join(this.cacheDir, 'rclone-vazio.conf'); if (!fs.existsSync(p)) fs.writeFileSync(p, ''); return p; }
@@ -118,6 +130,16 @@ class Mounter {
       '--no-checksum',
       `--config=${this._emptyConf()}`,
     ];
+    // Remote control on loopback, cache mode only: lets the app list the pending upload queue
+    // (vfs/queue) and cancel an item by removing it from the mount. Random password per mount.
+    let rc = null;
+    if (comCache) {
+      const rcPort = await portaLivre();
+      const rcUser = 'tele2drive';
+      const rcPass = crypto.randomBytes(16).toString('hex');
+      args.push('--rc', `--rc-addr=127.0.0.1:${rcPort}`, `--rc-user=${rcUser}`, `--rc-pass=${rcPass}`);
+      rc = { url: `http://127.0.0.1:${rcPort}`, auth: 'Basic ' + Buffer.from(`${rcUser}:${rcPass}`).toString('base64') };
+    }
     this.log('Mounting with rclone at', `${letter}:`, comCache ? '(with disk cache)' : '(direct upload, no disk cache)');
     const proc = spawn(this.rclonePath, args, {
       windowsHide: true,
@@ -126,6 +148,7 @@ class Mounter {
       env: { ...process.env, TMPDIR: tmpRclone, TEMP: tmpRclone, TMP: tmpRclone },
     });
     this.proc = proc;
+    this.rc = rc;
     let lastErr = '';
     // avisos normais do modo direto (o Windows tenta reservar o tamanho do arquivo antes de copiar)
     const RUIDO = /can't change size without --vfs-cache-mode|is recommended for this remote|symlinks not supported|have no hashes in common/i;
@@ -133,7 +156,7 @@ class Mounter {
     proc.stdout.on('data', onData);
     proc.stderr.on('data', onData);
     let exited = false;
-    proc.on('exit', (code) => { exited = true; this.log('rclone exited with code', code); if (this.proc === proc) { this.proc = null; this.mode = null; this.letter = null; if (this.onUnexpectedExit) this.onUnexpectedExit(code); } });
+    proc.on('exit', (code) => { exited = true; this.log('rclone exited with code', code); if (this.proc === proc) { this.proc = null; this.mode = null; this.letter = null; this.rc = null; if (this.onUnexpectedExit) this.onUnexpectedExit(code); } });
     for (let i = 0; i < 60; i++) {
       if (exited) throw new Error('rclone could not mount: ' + lastErr);
       if (await driveExists(letter)) { this.mode = 'rclone'; this.letter = letter; return { mode: 'rclone', letter }; }
@@ -145,6 +168,31 @@ class Mounter {
 
   _run(cmd, args) {
     return new Promise((resolve) => execFile(cmd, args, { windowsHide: true }, (err, stdout, stderr) => resolve({ ok: !err, out: String(stdout) + String(stderr) })));
+  }
+
+  /**
+   * Uploads still waiting in rclone's disk cache (queued for write-back or retrying). Empty when
+   * the mount is not in cache mode. Only names/sizes leave rclone; nothing is modified here.
+   */
+  async filaRclone() {
+    if (!this.rc) return [];
+    try {
+      const r = await fetch(`${this.rc.url}/vfs/queue`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: this.rc.auth }, body: '{}',
+      });
+      if (!r.ok) return [];
+      const j = await r.json();
+      if (!Array.isArray(j.queue)) return [];
+      return j.queue.map((q) => ({ id: q.id, name: String(q.name), size: Number(q.size) || 0, uploading: !!q.uploading, tries: Number(q.tries) || 0 }));
+    } catch { return []; }
+  }
+
+  /** Cancels a pending cache upload by removing the file from the mount (rclone drops the cache entry). */
+  async cancelarPendente(name) {
+    if (!this.letter) return false;
+    const win = `${this.letter}:\\` + String(name).split('/').join('\\');
+    try { await fs.promises.unlink(win); return true; }
+    catch (e) { if (e.code === 'ENOENT') return true; throw e; }
   }
 
   async _mountNetUse({ letter, port }) {
@@ -165,7 +213,7 @@ class Mounter {
       // garante que o processo saiu (o WinFsp desmonta junto)
       await this._run('taskkill', ['/PID', String(p.pid), '/T', '/F']);
     }
-    this.mode = null; this.letter = null;
+    this.mode = null; this.letter = null; this.rc = null;
   }
 }
 

@@ -257,6 +257,7 @@ ipcMain.handle('qrIniciar', wrap(() => { engine.startQr().catch((e) => send('err
 ipcMain.handle('qrCancelar', wrap(() => engine.cancelQr()));
 ipcMain.handle('pararReconexao', wrap(() => engine.pararReconexao()));
 ipcMain.handle('limparPrevias', wrap(() => engine.limparPrevias()));
+ipcMain.handle('cancelarTransferencia', wrap((id) => engine.cancelarTransferencia(id)));
 ipcMain.handle('montar', wrap((letter) => doMount(letter)));
 ipcMain.handle('desmontar', wrap(() => engine.unmount()));
 ipcMain.handle('instalarWinfsp', wrap(async () => {

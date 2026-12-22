@@ -48,13 +48,15 @@ class Engine {
     this.index = new IndexStore(path.join(dataDir, 'indice.json'));
     this.server = null;
     this.mounter = new Mounter({ rclonePath, cacheDir: path.join(this._pastaCache(), 'cache'), log: this.log });
-    this.mounter.onUnexpectedExit = () => { this.miniaturas.parar(); this.log('The drive was unmounted unexpectedly.'); this._emit(); };
+    this.mounter.onUnexpectedExit = () => { this.miniaturas.parar(); this._pararFilaRclone(); this.log('The drive was unmounted unexpectedly.'); this._emit(); };
     this.miniaturas = new Miniaturas({ dir: dataDir, index: this.index, letra: () => (this.mounter.mode === 'rclone' ? this.mounter.letter : null), log: this.log, onChange: () => this._emit() });
     this.user = null;
     // reconectando | desconectado | aguardando-qr | aguardando-codigo | aguardando-senha | conectado | montado
     this.status = this.config.session && this._api() ? 'reconectando' : 'desconectado';
     this._backupTimer = null;
     this._backingUp = false;
+    this._filaRclone = [];
+    this._filaTimer = null;
     this.index.onChange = () => { this._scheduleBackup(); this._emit(); };
     this.pastas = new Pastas(this);
   }
@@ -105,7 +107,73 @@ class Engine {
   _atividadeVisivel() {
     if (!this.server) return [];
     const mini = this.miniaturas.atual ? this.miniaturas.atual.split('/').pop() : null;
-    return [...this.server.active.values()].filter((a) => a.type !== 'baixando' || (a.name !== mini && a.done >= 8 * 1024 * 1024));
+    const lista = [...this.server.active.values()]
+      .filter((a) => a.type !== 'baixando' || (a.name !== mini && a.done >= 8 * 1024 * 1024))
+      // plain objects only: the renderer gets this over IPC and a function would break the clone
+      .map((a) => ({ id: a.id, type: a.type, name: a.name, done: a.done, total: a.total, cancelavel: typeof a.cancelar === 'function' }));
+    // Cache mode: files rclone still holds in its disk cache (waiting for write-back or retrying).
+    // The one being uploaded right now is already in server.active above, so skip it here.
+    const emVoo = new Set([...this.server.active.values()].filter((a) => a.type === 'enviando' && a.path).map((a) => a.path));
+    for (const q of this._filaRclone || []) {
+      if (q.uploading || emVoo.has('/' + q.name)) continue;
+      lista.push({ id: `rc:${q.name}`, type: 'enviando', name: q.name, done: 0, total: q.size, cancelavel: true });
+    }
+    return lista;
+  }
+
+  /** Cancels an upload shown in the Transfers card (direct upload, or a file queued in rclone's cache). */
+  async cancelarTransferencia(id) {
+    if (typeof id === 'string' && id.startsWith('rc:')) return this._cancelarNaFilaRclone(id.slice(3));
+    const t = this.server && this.server.active.get(id);
+    if (!t || typeof t.cancelar !== 'function') return false;
+    t.cancelar();
+    // Cache mode: the PUT in flight comes from rclone's write-back. Aborting it alone would only make
+    // rclone retry, so drop the cached file too; one click cancels the upload for good.
+    if (this.config.modoEnvio === 'cache' && this.mounter.rc && t.path) {
+      try {
+        await this.mounter.cancelarPendente(t.path.replace(/^\//, ''));
+        this.log('Upload cancelled:', t.path);
+      } catch (e) { this.log('Could not cancel', t.path, '-', e.message); }
+      setTimeout(() => { this._atualizarFilaRclone(); }, 300);
+    }
+    return true;
+  }
+
+  /** Cache mode: abort an in-flight PUT for this path, then drop the file from the rclone cache. */
+  async _cancelarNaFilaRclone(nome) {
+    if (this.server) {
+      for (const t of this.server.active.values()) {
+        if (t.type === 'enviando' && t.path === '/' + nome && typeof t.cancelar === 'function') t.cancelar();
+      }
+    }
+    try {
+      await this.mounter.cancelarPendente(nome);
+    } catch (e) {
+      this.log('Could not cancel', nome, '-', e.message);
+      return false;
+    }
+    this.log('Upload cancelled:', nome);
+    setTimeout(() => { this._atualizarFilaRclone(); }, 300);
+    return true;
+  }
+
+  async _atualizarFilaRclone() {
+    if (!this.mounter.rc) { this._filaRclone = []; return; }
+    try { this._filaRclone = await this.mounter.filaRclone(); } catch { this._filaRclone = []; }
+    this._emit();
+  }
+
+  _iniciarFilaRclone() {
+    this._pararFilaRclone();
+    if (!this.mounter.rc) return;
+    this._atualizarFilaRclone();
+    this._filaTimer = setInterval(() => { this._atualizarFilaRclone(); }, 2000);
+    if (this._filaTimer.unref) this._filaTimer.unref();
+  }
+
+  _pararFilaRclone() {
+    if (this._filaTimer) { clearInterval(this._filaTimer); this._filaTimer = null; }
+    this._filaRclone = [];
   }
 
   _newClient(session) {
@@ -608,6 +676,7 @@ class Engine {
     const r = await this.mounter.mount({ letter: this.config.letter || 'T', port: this.server.port, token: this.token, label: 'Tele2Drive', cacheSizeGB: this.config.cacheSizeGB, comCache: this.config.modoEnvio === 'cache' });
     this.status = 'montado';
     if (r.mode === 'rclone' && this.config.miniaturas !== false) this.miniaturas.iniciar();
+    this._iniciarFilaRclone();
     this._limparDisco(r.mode === 'rclone' && this.config.modoEnvio === 'cache');
     this.log(`Drive ${r.letter}: mounted (${r.mode === 'rclone' ? 'full mode' : 'native mode'}).`);
     this._emit();
@@ -636,6 +705,7 @@ class Engine {
 
   async unmount() {
     this.miniaturas.parar();
+    this._pararFilaRclone();
     await this.mounter.unmount();
     if (this.status === 'montado') this.status = 'conectado';
     this.log('Drive unmounted.');

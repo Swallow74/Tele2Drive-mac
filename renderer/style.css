@@ -81,9 +81,10 @@ button:disabled { opacity: .5; cursor: wait; }
 
 .atividade { display: flex; flex-direction: column; gap: 10px; }
 .vazio { color: var(--suave); margin: 0; }
-.item { display: grid; grid-template-columns: 90px 1fr auto; gap: 10px; align-items: center; font-size: 13px; }
+.item { display: grid; grid-template-columns: 90px 1fr auto auto; gap: 10px; align-items: center; font-size: 13px; }
 .item .tipo { color: var(--azul); }
 .item .nome { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.item button.cancelar { padding: 3px 10px; font-size: 12px; border-radius: 8px; }
 .item .barra { grid-column: 1 / -1; height: 5px; }
 .aviso.beta { margin-bottom: 14px; }
 .opcao { align-items: flex-start; }
