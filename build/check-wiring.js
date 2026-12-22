@@ -39,6 +39,7 @@ const checks = {
   // the update banner may only ever open this project's own release page
   'update link restricted': /url\.startsWith\(`https:\/\/github\.com\/\$\{atualizacao\.REPO\}\/releases\//.test(main),
   'no youtube link': !/youtube|YT_URL|abrirLink/i.test(main + js + html),
+  'mac drive opened from another process': /if \(!MAC\) return shell\.openPath/.test(main) && /execFile\('\/usr\/bin\/open'/.test(main),
   'footer credit': /Modified by <b>dimzfrantic<\/b> · Based on Xerife TeleDisco/.test(html),
 };
 let bad = 0;

@@ -5,7 +5,7 @@ const fs = require('fs');
 const crypto = require('crypto');
 const { Engine } = require('./src/engine');
 const { validarChave } = require('./src/telegram');
-const { spawn } = require('child_process');
+const { spawn, execFile } = require('child_process');
 const { winfspInstalled } = require('./src/mount');
 const atualizacao = require('./src/atualizacao');
 
@@ -25,7 +25,12 @@ const configFile = path.join(dataDir, 'config.json');
 const MAC = process.platform === 'darwin';
 const rclonePath = path.join(app.isPackaged ? process.resourcesPath : __dirname, 'vendor', MAC ? 'rclone' : 'rclone.exe');
 const iconPath = path.join(__dirname, 'assets', MAC ? 'icon.png' : 'icon.ico');
-const caminhoUnidade = (L) => (MAC ? L : `${L}:\\`); // on macOS the "letter" is the mount folder
+// On macOS the "letter" is the mount folder. It must be opened from another process: shell.openPath blocks
+// this one until LaunchServices has looked at the folder, and this process is what serves it (deadlock).
+const abrirUnidade = (L) => {
+  if (!MAC) return shell.openPath(`${L}:\\`);
+  execFile('/usr/bin/open', [L], (e) => { if (e) engine.log('Could not open the drive:', e.message); });
+};
 const winfspMsi = app.isPackaged ? path.join(process.resourcesPath, 'vendor', 'winfsp.msi') : path.join(__dirname, 'vendor', 'winfsp.msi');
 
 // ---------- Config com segredos cifrados (safeStorage / DPAPI do Windows) ----------
@@ -154,7 +159,7 @@ function updateTray(state) {
   tray.setToolTip(m ? `Tele2Drive — ${MAC ? m.letter : `drive ${m.letter}:`} mounted` : 'Tele2Drive');
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: 'Open Tele2Drive', click: () => { win.show(); win.focus(); } },
-    m ? { label: MAC ? 'Open in Finder' : `Open drive ${m.letter}:`, click: () => shell.openPath(caminhoUnidade(m.letter)) } : { label: 'Mount drive', enabled: state && state.status === 'conectado', click: () => doMount() },
+    m ? { label: MAC ? 'Open in Finder' : `Open drive ${m.letter}:`, click: () => abrirUnidade(m.letter) } : { label: 'Mount drive', enabled: state && state.status === 'conectado', click: () => doMount() },
     m ? { label: 'Unmount', click: () => engine.unmount() } : { type: 'separator' },
     { type: 'separator' },
     { label: 'Quit', click: () => quitApp() },
@@ -275,7 +280,7 @@ ipcMain.handle('instalarWinfsp', wrap(async () => {
   if (engine.mounter.letter && engine.mounter.mode !== 'rclone') { const L = engine.mounter.letter; await engine.unmount(); await doMount(L); }
   return true;
 }));
-ipcMain.handle('abrirUnidade', wrap(() => { if (engine.mounter.letter) shell.openPath(caminhoUnidade(engine.mounter.letter)); }));
+ipcMain.handle('abrirUnidade', wrap(() => { if (engine.mounter.letter) abrirUnidade(engine.mounter.letter); }));
 ipcMain.handle('letras', wrap(() => engine.refreshLetters()));
 ipcMain.handle('backup', wrap(() => engine.backupNow()));
 ipcMain.handle('conversas', wrap(() => engine.listarConversas()));

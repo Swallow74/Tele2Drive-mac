@@ -12,7 +12,7 @@
     "test:ui": "electron build/verify-login-flow.js && electron build/verify-update-banner.js",
     "dist": "npm run dist:personal && npm run dist:public",
     "vendor:mac": "bash build/vendor-mac.sh",
-    "dist:mac": "npm run vendor:mac && electron-builder --mac dmg --arm64 -c.compression=normal",
+    "dist:mac": "npm run vendor:mac && electron-builder --mac dmg --arm64 -c.compression=normal -c.mac.timestamp=none",
     "clean": "node build/limpar.js",
     "dist:personal": "node build/limpar-dist.js && electron-builder --win nsis portable && node build/limpar-dist.js && node build/limpar.js",
     "dist:public": "node build/limpar-dist.js && electron-builder --win nsis portable --config build/public.config.js && node build/limpar-dist.js && node build/limpar.js"
