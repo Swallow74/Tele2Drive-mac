@@ -124,7 +124,10 @@ class MacMounter {
       }
       this.proxy = await iniciarProxy(nfsPort);
       const p = this.proxy.port;
-      const r = await run('/sbin/mount', ['-t', 'nfs', '-o', `vers=3,tcp,port=${p},mountport=${p},locallocks`, 'localhost:/', this.mountPoint]);
+      // Finder lists network drives under the server name; *.localhost resolves to loopback without setup
+      const montar = (host) => run('/sbin/mount', ['-t', 'nfs', '-o', `vers=3,tcp,port=${p},mountport=${p},locallocks`, `${host}:/`, this.mountPoint]);
+      let r = await montar('Tele2Drive.localhost');
+      if (!r.ok) r = await montar('localhost');
       if (!r.ok || exited || !(await isMounted(this.mountPoint))) throw new Error('macOS could not mount the drive: ' + (r.out.trim() || lastErr));
     } catch (e) { await this.unmount(); throw e; }
     this.rc = { url: `http://127.0.0.1:${rcPort}`, auth: 'Basic ' + Buffer.from(`tele2drive:${rcPass}`).toString('base64') };
