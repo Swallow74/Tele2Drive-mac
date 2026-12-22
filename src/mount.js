@@ -217,4 +217,14 @@ class Mounter {
   }
 }
 
-module.exports = { Mounter, winfspInstalled, freeLetters, driveExists, limparCacheAntigo };
+if (process.platform === 'darwin') {
+  const { MacMounter } = require('./mount-mac');
+  module.exports = {
+    Mounter: class extends MacMounter { constructor(o) { super({ ...o, portaLivre }); } filaRclone() { return Mounter.prototype.filaRclone.call(this); } },
+    winfspInstalled: () => true, // nothing to install: the NFS client is part of macOS
+    freeLetters: async () => [],
+    limparCacheAntigo,
+  };
+} else {
+  module.exports = { Mounter, winfspInstalled, freeLetters, driveExists, limparCacheAntigo };
+}

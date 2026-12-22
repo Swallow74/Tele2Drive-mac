@@ -5,7 +5,7 @@
 
 const https = require('https');
 
-const REPO = 'dimzfrantic/Tele2Drive';
+const REPO = 'Swallow74/Tele2Drive-mac';
 const INTERVALO_MS = 60 * 60 * 1000;        // check at most once an hour
 const TIMEOUT_MS = 8000;
 const URL_PREFIXO = `https://github.com/${REPO}/releases/tag/`;
@@ -65,7 +65,7 @@ function httpJson(url, { timeout = TIMEOUT_MS } = {}) {
         }
         if (res.statusCode !== 200) {
           res.resume();
-          return reject(new Error(`HTTP ${res.statusCode}`));
+          return reject(new Error(res.statusCode === 404 ? 'No release published yet.' : `HTTP ${res.statusCode}`));
         }
         let corpo = '';
         res.setEncoding('utf8');

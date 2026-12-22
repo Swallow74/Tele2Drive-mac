@@ -88,7 +88,7 @@ class Miniaturas {
   }
 
   iniciar(atraso = 45000) {
-    if (this.ativo) return;
+    if (this.ativo || process.platform !== 'win32') return; // Finder builds its own thumbnails
     this.ativo = true;
     clearTimeout(this._t1);
     this._t1 = setTimeout(() => this._ciclo(), atraso);

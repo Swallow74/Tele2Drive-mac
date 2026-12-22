@@ -20,6 +20,13 @@ const MIME = { '.txt': 'text/plain', '.html': 'text/html', '.json': 'application
 
 const tagParte = (x) => (x.chat ? `${x.chat.type[0]}${x.chat.id || ''}.${x.msgId}` : x.msgId);
 
+/**
+ * Finder scatters .DS_Store and AppleDouble (._name) files everywhere. They are kept in memory only:
+ * each one would otherwise be a Telegram message. Large ones (real resource forks) are stored normally.
+ */
+const LIXO_MAC = /\/(\._[^/]+|\.DS_Store)$/;
+const LIXO_MAX = 1024 * 1024;
+
 class DriveServer {
   /**
    * @param {object} o
@@ -38,6 +45,7 @@ class DriveServer {
     this.server = null;
     this.port = 0;
     this.carenciaApagar = 2 * 60 * 1000; // versão antiga de um arquivo substituído: apaga depois de 2 min
+    this.lixo = new Map(); // lower-case path -> {path, type, size, mtime, data} (see LIXO_MAC)
     this.active = new Map(); // id -> {type, name, done, total}
     // Direct mode: after the user cancels from the app, rclone retries the same PUT. Remember the
     // path briefly so the retry is refused (403, not retried) instead of quietly uploading the file.
@@ -86,7 +94,7 @@ class DriveServer {
     const u = new URL(req.url, 'http://x');
     let p;
     try { p = decodeURIComponent(u.pathname); } catch { p = u.pathname; }
-    return norm(p);
+    return norm(p).normalize('NFC');
   }
 
   async _handle(req, res) {
@@ -97,6 +105,7 @@ class DriveServer {
     const p = this._pathOf(req);
     res.setHeader('DAV', '1,2');
     res.setHeader('MS-Author-Via', 'DAV');
+    if (LIXO_MAC.test(p) && !this.index.get(p) && await this._lixo(req, res, p)) return;
     switch (req.method) {
       case 'OPTIONS':
         res.writeHead(200, { Allow: 'OPTIONS, GET, HEAD, PUT, DELETE, PROPFIND, PROPPATCH, MKCOL, MOVE, COPY, LOCK, UNLOCK' });
@@ -111,6 +120,58 @@ class DriveServer {
       case 'LOCK': return this._lock(req, res, p);
       case 'UNLOCK': res.writeHead(204); return res.end();
       default: res.writeHead(405); return res.end();
+    }
+  }
+
+  /** Answers requests for Finder metadata from memory. false = treat it as a regular file. */
+  async _lixo(req, res, p) {
+    const k = p.toLowerCase();
+    const n = this.lixo.get(k);
+    if (req.method === 'PUT') {
+      const cl = Number(req.headers['content-length']);
+      if (!(cl <= LIXO_MAX)) { this.lixo.delete(k); return false; }
+      const ch = []; for await (const c of req) ch.push(c);
+      const data = Buffer.concat(ch);
+      this.lixo.set(k, { path: p, type: 'file', size: data.length, mtime: Date.now(), data, parts: [] });
+      res.writeHead(n ? 204 : 201); res.end();
+      return true;
+    }
+    if (!n) return false; // the regular handlers answer 404
+    if (req.method === 'DELETE') { this.lixo.delete(k); res.writeHead(204); res.end(); return true; }
+    if (req.method === 'PROPFIND') {
+      await this._readBody(req);
+      res.writeHead(207, { 'Content-Type': 'application/xml; charset=utf-8' });
+      res.end(`<?xml version="1.0" encoding="utf-8"?><D:multistatus xmlns:D="DAV:">${this._propXml(n)}</D:multistatus>`);
+      return true;
+    }
+    if (req.method === 'GET' || req.method === 'HEAD') {
+      const m = /bytes=(\d+)-(\d*)/.exec(req.headers.range || '');
+      const ini = m ? Number(m[1]) : 0, fim = m && m[2] ? Math.min(Number(m[2]), n.size - 1) : n.size - 1;
+      if (m && ini >= n.size) { res.writeHead(416, { 'Content-Range': `bytes */${n.size}` }); res.end(); return true; }
+      const h = { 'Content-Type': 'application/octet-stream', 'Content-Length': fim - ini + 1, 'Last-Modified': new Date(n.mtime).toUTCString() };
+      if (m) h['Content-Range'] = `bytes ${ini}-${fim}/${n.size}`;
+      res.writeHead(m ? 206 : 200, h);
+      res.end(req.method === 'HEAD' ? undefined : n.data.subarray(ini, fim + 1));
+      return true;
+    }
+    if (req.method === 'MOVE') {
+      let dest;
+      try { dest = norm(decodeURIComponent(new URL(req.headers.destination, 'http://x').pathname)).normalize('NFC'); } catch { res.writeHead(400); res.end(); return true; }
+      if (!LIXO_MAC.test(dest)) { res.writeHead(403); res.end(); return true; }
+      this.lixo.delete(k); this.lixo.set(dest.toLowerCase(), { ...n, path: dest });
+      res.writeHead(201); res.end();
+      return true;
+    }
+    return false;
+  }
+
+  /** Metadata follows its folder: to null = the folder was deleted, otherwise it was renamed. */
+  _lixoDaPasta(de, para) {
+    const pre = de.toLowerCase() + '/';
+    for (const [k, n] of [...this.lixo]) {
+      if (!k.startsWith(pre)) continue;
+      this.lixo.delete(k);
+      if (para) { const path = para + n.path.slice(de.length); this.lixo.set(path.toLowerCase(), { ...n, path }); }
     }
   }
 
@@ -148,6 +209,7 @@ class DriveServer {
     if (depth > 0 && node.type === 'dir') {
       const filhos = this.index.list(p);
       for (const c of filhos) xml += this._propXml(c);
+      for (const n of this.lixo.values()) if (parentOf(n.path).toLowerCase() === p.toLowerCase()) xml += this._propXml(n);
       if (this.ganchos.aoListar) { try { this.ganchos.aoListar(filhos.filter((c) => c.type === 'file')); } catch {} }
     }
     xml += '</D:multistatus>';
@@ -371,6 +433,7 @@ class DriveServer {
   async _delete(req, res, p) {
     const manter = this.ganchos.antesDeApagar ? this.ganchos.antesDeApagar(p) : false;
     const removed = this.index.remove(p);
+    this._lixoDaPasta(p, null);
     if (!manter) await this._deleteOrphans(removed);
     res.writeHead(204);
     res.end();
@@ -391,10 +454,11 @@ class DriveServer {
     const destHeader = req.headers.destination;
     if (!destHeader) { res.writeHead(400); return res.end('Missing Destination'); }
     let dest;
-    try { dest = norm(decodeURIComponent(new URL(destHeader, 'http://x').pathname)); } catch { res.writeHead(400); return res.end(); }
+    try { dest = norm(decodeURIComponent(new URL(destHeader, 'http://x').pathname)).normalize('NFC'); } catch { res.writeHead(400); return res.end(); }
     const overwrite = (req.headers.overwrite || 'T').toUpperCase() !== 'F';
     const existed = !!this.index.get(dest);
     const removed = req.method === 'MOVE' ? this.index.move(p, dest, overwrite) : this.index.copy(p, dest, overwrite);
+    if (req.method === 'MOVE') this._lixoDaPasta(p, dest);
     await this._deleteOrphans(removed);
     if (this.ganchos.aoMover) this.ganchos.aoMover(p, dest, req.method === 'COPY');
     res.writeHead(existed ? 204 : 201);

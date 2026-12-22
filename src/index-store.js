@@ -14,7 +14,9 @@ function norm(p) {
   }
   return '/' + parts.join('/');
 }
-const keyOf = (p) => norm(p).toLowerCase(); // Windows: nomes sem diferenciar maiúsculas
+// Case-insensitive names (Windows, macOS). NFC because macOS sends accents decomposed: without it the
+// same file would exist twice, once per system.
+const keyOf = (p) => norm(p).normalize('NFC').toLowerCase();
 const parentOf = (p) => { const n = norm(p); const i = n.lastIndexOf('/'); return i <= 0 ? '/' : n.slice(0, i); };
 const baseOf = (p) => { const n = norm(p); return n.slice(n.lastIndexOf('/') + 1); };
 /** Identifica a mensagem de uma parte: "tdc:12" (canal principal), "c123:45" (canal), "self:9" (Mensagens Salvas)... */

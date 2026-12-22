@@ -51,7 +51,7 @@ class TelegramStorage {
       autoReconnect: true,
       deviceModel: 'Tele2Drive',
       appVersion: '0.11.1',
-      systemVersion: 'Windows',
+      systemVersion: process.platform === 'darwin' ? 'macOS' : 'Windows',
     });
     this.client.setLogLevel('error');
     this.peer = null; // InputPeerChannel
@@ -710,7 +710,7 @@ async function validarChave(apiId, apiHash) {
   if (!Number.isInteger(id) || id <= 0) throw new Error('api_id must be a number.');
   if (!/^[0-9a-f]{32}$/.test(hash)) throw new Error('api_hash must be 32 hexadecimal characters (0-9, a-f).');
   const c = new TelegramClient(new StringSession(''), id, hash, {
-    connectionRetries: 1, autoReconnect: false, deviceModel: 'Tele2Drive', appVersion: '0.11.1', systemVersion: 'Windows',
+    connectionRetries: 1, autoReconnect: false, deviceModel: 'Tele2Drive', appVersion: '0.11.1', systemVersion: process.platform === 'darwin' ? 'macOS' : 'Windows',
   });
   c.setLogLevel('error');
   try {

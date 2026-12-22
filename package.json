@@ -1,16 +1,18 @@
 {
   "name": "tele2drive",
   "version": "0.11.1",
-  "description": "Tele2Drive - use Telegram as an unlimited drive on Windows",
+  "description": "Tele2Drive - use Telegram as an unlimited drive on macOS (Apple Silicon)",
   "main": "main.js",
   "author": "dimzfrantic",
   "license": "SEE LICENSE IN LICENSE",
   "private": true,
   "scripts": {
     "start": "electron .",
-    "test": "node test/test-envio-cifra.js && node test/test-sync.js && node test/test-pastas.js && node test/test-login-cache.js && node test/test-icones.js && node test/test-parent-folder.js && node test/test-atualizacao.js && node test/test-cancel.js && node test/test-drive.js",
+    "test": "node test/test-envio-cifra.js && node test/test-sync.js && node test/test-pastas.js && node test/test-login-cache.js && node test/test-icones.js && node test/test-parent-folder.js && node test/test-atualizacao.js && node test/test-cancel.js && node test/test-drive.js && node test/test-mac.js",
     "test:ui": "electron build/verify-login-flow.js && electron build/verify-update-banner.js",
     "dist": "npm run dist:personal && npm run dist:public",
+    "vendor:mac": "bash build/vendor-mac.sh",
+    "dist:mac": "npm run vendor:mac && electron-builder --mac dmg --arm64 -c.compression=normal",
     "clean": "node build/limpar.js",
     "dist:personal": "node build/limpar-dist.js && electron-builder --win nsis portable && node build/limpar-dist.js && node build/limpar.js",
     "dist:public": "node build/limpar-dist.js && electron-builder --win nsis portable --config build/public.config.js && node build/limpar-dist.js && node build/limpar.js"
@@ -31,6 +33,7 @@
         "from": "vendor",
         "to": "vendor",
         "filter": [
+          "rclone",
           "rclone.exe",
           "winfsp.msi",
           "LICENSE*"
@@ -41,6 +44,15 @@
     "npmRebuild": false,
     "directories": {
       "output": "dist"
+    },
+    "mac": {
+      "appId": "com.swallow74.tele2drive-mac",
+      "icon": "assets/icon.png",
+      "category": "public.app-category.utilities",
+      "artifactName": "Tele2Drive-mac-${version}-${arch}.${ext}",
+      "extendInfo": {
+        "NSNetworkVolumesUsageDescription": "Tele2Drive shows your Telegram files as a network drive."
+      }
     },
     "win": {
       "icon": "assets/icon.ico",

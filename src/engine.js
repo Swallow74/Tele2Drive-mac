@@ -24,6 +24,8 @@ function normalizaTelefone(p) {
 
 const comTempo = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timed out')), ms))]);
 
+const MAC = process.platform === 'darwin';
+
 class Engine {
   /**
    * @param {object} o
@@ -35,6 +37,7 @@ class Engine {
   constructor({ dataDir, rclonePath, config, saveConfig, log, onState }) {
     this.dataDir = dataDir;
     this.config = config || {};
+    if (MAC) this.config.modoEnvio = 'cache'; // NFS mounts are read-only without the disk cache
     this.saveConfig = saveConfig || (() => {});
     this.logLines = [];
     this.log = (...a) => {
@@ -673,12 +676,12 @@ class Engine {
       const pref = this.config.letter || 'T';
       if (!livres.includes(pref) && livres.length) { this.config.letter = livres.includes('T') ? 'T' : livres[livres.length - 1]; this.saveConfig(this.config); }
     }
-    const r = await this.mounter.mount({ letter: this.config.letter || 'T', port: this.server.port, token: this.token, label: 'Tele2Drive', cacheSizeGB: this.config.cacheSizeGB, comCache: this.config.modoEnvio === 'cache' });
+    const r = await this.mounter.mount({ letter: this.config.letter || 'T', port: this.server.port, token: this.token, label: 'Tele2Drive', cacheSizeGB: this.config.cacheSizeGB, comCache: this.config.modoEnvio === 'cache', account: this.config.channel && this.config.channel.id });
     this.status = 'montado';
     if (r.mode === 'rclone' && this.config.miniaturas !== false) this.miniaturas.iniciar();
     this._iniciarFilaRclone();
     this._limparDisco(r.mode === 'rclone' && this.config.modoEnvio === 'cache');
-    this.log(`Drive ${r.letter}: mounted (${r.mode === 'rclone' ? 'full mode' : 'native mode'}).`);
+    this.log(MAC ? `Drive mounted at ${r.letter}.` : `Drive ${r.letter}: mounted (${r.mode === 'rclone' ? 'full mode' : 'native mode'}).`);
     this._emit();
     return this.state();
   }
@@ -688,7 +691,8 @@ class Engine {
     try {
       // no modo com cache, a pasta da montagem atual é a mais nova: mantém só ela
       let manter = null;
-      if (emUso) {
+      if (emUso && MAC) manter = this.mounter.remoteName(this.config.channel && this.config.channel.id);
+      else if (emUso) {
         const d = path.join(this.mounter.cacheDir, 'vfs');
         const ps = await fs.promises.readdir(d).catch(() => []);
         let maior = 0;

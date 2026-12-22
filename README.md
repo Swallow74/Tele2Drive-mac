@@ -1,3 +1,43 @@
+# Tele2Drive for Mac (Apple Silicon)
+
+Unofficial macOS port of [dimzfrantic/Tele2Drive](https://github.com/dimzfrantic/Tele2Drive), itself an
+English fork of Xerife TeleDisco, **created by Xerife Tech**. Same terms as the original: free, not for
+sale, see [LICENSE](LICENSE). The index format is unchanged, so the same account can be used on a Mac
+and on Windows.
+
+The drive appears in `~/Tele2Drive`. No macFUSE, no kernel extension, no admin password: rclone serves
+NFS on loopback and macOS mounts it with its own client.
+
+## Build (macOS 13+, Node.js 22+)
+
+```bash
+git clone -b macos https://github.com/Swallow74/Tele2Drive-mac.git
+cd Tele2Drive-mac
+npm install && node node_modules/electron/install.js
+npm run vendor:mac     # official rclone for arm64, SHA-256 checked
+npm start              # development
+npm test               # includes real mounts, no Telegram account needed
+npm run dist:mac       # dist/Tele2Drive-mac-<version>-arm64.dmg
+```
+
+You need your own `api_id`/`api_hash` from [my.telegram.org](https://my.telegram.org): the app asks for
+them on first run.
+
+## Differences from Windows
+
+- **Copies always go through the disk cache** (a macOS NFS mount needs it). The copy in Finder ends
+  before the upload does: wait for *Transfers* to empty. If you quit earlier, the upload resumes on the
+  next mount. A file being uploaded takes its full size on disk, even above the cache limit.
+- `.DS_Store` and `._*` files (tags, extended attributes, resource forks) up to 1 MB stay in memory and
+  are lost when the app closes. They never become Telegram messages.
+- No thumbnail preloader: Finder makes its own.
+- While mounted, the drive is reachable by other processes and users of the same Mac through the
+  loopback NFS port, which has no password.
+
+The rest of this document is the original README, written for Windows.
+
+---
+
 <p align="center">
   <img src="assets/icon.png" width="128" alt="Tele2Drive icon">
 </p>

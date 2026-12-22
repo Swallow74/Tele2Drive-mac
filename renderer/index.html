@@ -96,9 +96,9 @@
         <small id="discoUso">∞ free</small>
       </div>
       <div class="disco-acoes">
-        <label class="letra">Letter<select id="letra"></select></label>
+        <label class="letra so-windows">Letter<select id="letra"></select></label>
         <button class="prim" id="btMontar">Mount drive</button>
-        <button class="sec oculto" id="btAbrir">Open in Explorer</button>
+        <button class="sec oculto" id="btAbrir" data-mac="Open in Finder">Open in Explorer</button>
         <button class="sec oculto" id="btDesmontar">Unmount</button>
       </div>
     </div>
@@ -125,7 +125,7 @@
     <p class="sub">Brings into the drive the files you already have on Telegram, organized into folders. Nothing is re-uploaded and no extra space is used.</p>
     <div class="cartao">
       <h2>How it looks in the drive</h2>
-      <p class="dica caminho">Tele2Drive\Telegram\<b>Chat name</b>\Photos · Videos · Music · Documents · Programs · Archives · Other</p>
+      <p class="dica caminho" data-mac="Tele2Drive/Telegram/<b>Chat name</b>/Photos · Videos · Music · Documents · Programs · Archives · Other">Tele2Drive\Telegram\<b>Chat name</b>\Photos · Videos · Music · Documents · Programs · Archives · Other</p>
       <p class="dica">Deleting a file from that folder only removes it from the drive: the original message stays on Telegram. Stickers, GIFs, voice notes and round videos are left out.</p>
       <div class="sync-status" id="syncStatus">Not synced yet.</div>
       <div class="barra oculto" id="syncBarra"><i class="anda"></i></div>
@@ -173,26 +173,28 @@
     <h1>Options</h1>
     <div class="cartao">
       <label class="chave"><input type="checkbox" id="optAutoMount"> Mount the drive automatically on startup</label>
-      <label class="chave"><input type="checkbox" id="optAutoStart"> Start with Windows (minimized to the tray)</label>
+      <label class="chave"><input type="checkbox" id="optAutoStart"> <span data-mac="Open at login (hidden in the menu bar)">Start with Windows (minimized to the tray)</span></label>
       <h2>How copies go to Telegram</h2>
-      <label class="chave opcao"><input type="radio" name="modoEnvio" value="direto"><span><b>Direct upload (recommended)</b><br><small>The file goes straight to Telegram while you copy. Nothing is stored on drive C:. The Windows copy window moves at the real upload pace, so it can take longer.</small></span></label>
-      <label class="chave opcao"><input type="radio" name="modoEnvio" value="cache"><span><b>With disk cache</b><br><small>The copy finishes fast and the upload continues in the background. It also lets you edit files right on the drive (Word, Excel). It uses space in the cache folder.</small></span></label>
+      <label class="chave opcao so-windows"><input type="radio" name="modoEnvio" value="direto"><span><b>Direct upload (recommended)</b><br><small>The file goes straight to Telegram while you copy. Nothing is stored on drive C:. The Windows copy window moves at the real upload pace, so it can take longer.</small></span></label>
+      <label class="chave opcao"><input type="radio" name="modoEnvio" value="cache"><span><b>With disk cache</b><br><small data-mac="The copy finishes fast and the upload continues in the background: keep Tele2Drive open until Transfers is empty. Files can be edited right on the drive. While it uploads, the file also takes space in the cache folder.">The copy finishes fast and the upload continues in the background. It also lets you edit files right on the drive (Word, Excel). It uses space in the cache folder.</small></span></label>
       <label id="lblCache" class="oculto">Maximum upload cache size (GB)<input id="optCache" type="number" min="1" max="500"></label>
       <h2>Read cache (icons and thumbnails)</h2>
-      <p class="dica">Stores only the beginning of each file (what Windows uses for thumbnails and file information), so folders open fast. Choose how much space it may use.</p>
+      <p class="dica">Stores only the beginning of each file (what the system uses for thumbnails and file information), so folders open fast. Choose how much space it may use.</p>
       <label>Maximum size<select id="optPrevias">
         <option value="0">Off (nothing is stored)</option><option value="256">256 MB</option><option value="512">512 MB</option><option value="1024">1 GB</option>
         <option value="2048">2 GB</option><option value="5120">5 GB</option><option value="10240">10 GB</option>
       </select></label>
       <p class="dica" id="infoPrevias"></p>
       <h2>Cache folder</h2>
-      <p class="dica">To avoid filling drive C:, put the cache on another drive (e.g. D:).</p>
+      <p class="dica" data-mac="To save space on the startup disk, put the cache on another disk.">To avoid filling drive C:, put the cache on another drive (e.g. D:).</p>
       <p class="dica caminho" id="infoPastaCache"></p>
       <div class="acoes"><button class="sec" id="btPastaCache">Choose another folder...</button><button class="sec" id="btPastaPadrao">Use the default folder</button></div>
+      <div class="so-windows">
       <h2>Icons and thumbnails</h2>
       <label class="chave"><input type="checkbox" id="optMiniaturas"> Preload icons and thumbnails for the whole drive in the background</label>
       <p class="dica">Prepares little by little, without getting in the way, the icons of programs and the thumbnails of photos, videos, PDFs, books and documents. Windows keeps all of it, so folders open with the icons ready — even after a restart. The folder you open goes first.</p>
       <p class="dica" id="infoMiniaturas"></p>
+      </div>
       <div class="acoes"><button class="prim" id="btSalvarOpc">Save</button><button class="sec" id="btLimparPrevias">Clear read cache</button></div>
     </div>
     <div class="cartao">
@@ -262,7 +264,7 @@
 </main>
 
 <footer class="rodape">
-  <span>Modified by <b>dimzfrantic</b> · Based on Xerife TeleDisco</span>
+  <span>Modified by <b>dimzfrantic</b> · Based on Xerife TeleDisco · macOS port by Swallow74</span>
   <span id="versaoApp">v0.11.1</span>
 </footer>
 <script type="module" src="app.js"></script>

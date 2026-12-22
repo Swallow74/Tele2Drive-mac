@@ -1,6 +1,12 @@
 // Tele2Drive interface (no Node: only window.api via preload)
 const $ = (id) => document.getElementById(id);
 const api = window.api;
+// macOS wording lives next to the original text, in data-mac; .so-windows marks what does not apply.
+const MAC = navigator.platform.startsWith('Mac');
+if (MAC) {
+  document.querySelectorAll('[data-mac]').forEach((e) => { e.innerHTML = e.dataset.mac; });
+  document.querySelectorAll('.so-windows').forEach((e) => { e.hidden = true; });
+}
 let estado = null;
 let telaAtual = 'unidade';
 let aba = 'qr';
@@ -83,8 +89,8 @@ function render(s) {
   // drive panel
   const m = s.mounted;
   $('disco').classList.toggle('montado', !!m);
-  $('discoTitulo').textContent = m ? `Tele2Drive (${m.letter}:)` : 'Tele2Drive';
-  $('discoSub').textContent = m ? 'Mounted — open it in File Explorer like a normal drive' : (logado ? 'Ready to mount' : 'Disconnected');
+  $('discoTitulo').textContent = m && !MAC ? `Tele2Drive (${m.letter}:)` : 'Tele2Drive';
+  $('discoSub').textContent = m ? (MAC ? `Mounted at ${m.letter}` : 'Mounted — open it in File Explorer like a normal drive') : (logado ? 'Ready to mount' : 'Disconnected');
   $('discoUso').textContent = `${fmt(s.stats.bytes)} used · unlimited space`;
   $('btMontar').classList.toggle('oculto', !!m);
   $('btAbrir').classList.toggle('oculto', !m);
@@ -183,7 +189,7 @@ for (const [inp, bt] of [['tel', 'btCodigo'], ['cod', 'btEntrar'], ['senha', 'bt
 
 $('btMontar').onclick = async () => {
   toast('Mounting the drive...');
-  if (await chamar($('btMontar'), 'montar', $('letra').value)) toast('Drive mounted! Open File Explorer.');
+  if (await chamar($('btMontar'), 'montar', $('letra').value)) toast(MAC ? 'Drive mounted! Open it in Finder.' : 'Drive mounted! Open File Explorer.');
 };
 $('btAbrir').onclick = () => api.abrirUnidade();
 $('btOutraConta').onclick = () => { qrPedido = false; api.pararReconexao(); };

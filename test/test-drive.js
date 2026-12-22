@@ -10,6 +10,7 @@ const crypto = require('crypto');
 const assert = require('assert');
 const { IndexStore } = require('../src/index-store');
 const { DriveServer } = require('../src/webdav');
+const MAC = process.platform === 'darwin';
 const { Mounter, freeLetters } = require('../src/mount');
 
 class FakeStorage {
@@ -24,7 +25,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const sha = (b) => crypto.createHash('sha1').update(b).digest('hex');
 
 (async () => {
-  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'teledisco-test-'));
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'teledisco-test-')));
   const index = new IndexStore(path.join(base, 'indice.json'));
   const storage = new FakeStorage(path.join(base, 'fake-telegram'));
   const token = 'tok' + Date.now();
@@ -55,11 +56,11 @@ const sha = (b) => crypto.createHash('sha1').update(b).digest('hex');
 
   // 2) montagem real
   const letter = (await freeLetters()).reverse()[0];
-  const mounter = new Mounter({ rclonePath: path.join(__dirname, '..', 'vendor', 'rclone.exe'), cacheDir: path.join(base, 'cache'), log: (...a) => console.log(...a) });
+  const mounter = new Mounter({ rclonePath: path.join(__dirname, '..', 'vendor', MAC ? 'rclone' : 'rclone.exe'), cacheDir: path.join(base, 'cache'), mountPoint: path.join(base, 'Tele2Drive'), log: (...a) => console.log(...a) });
   const m = await mounter.mount({ letter, port, token, label: 'TeleDiscoTeste', cacheSizeGB: 1 });
   console.log('montado', m);
   try {
-    const root = `${letter}:\\`;
+    const root = MAC ? m.letter : `${letter}:\\`;
     const ls = await fsp.readdir(root);
     assert.deepStrictEqual(ls, ['Pasta A']);
     const got = await fsp.readFile(path.join(root, 'Pasta A', 'renomeado.bin'));
@@ -91,9 +92,11 @@ const sha = (b) => crypto.createHash('sha1').update(b).digest('hex');
     assert.ok(!index.get('/Nova Pasta'), 'apagar pasta falhou');
     console.log('OK: apagar pasta; mensagens apagadas:', storage.deleted.length);
     assert.ok(!fs.existsSync(path.join(base, 'temp')), 'envio direto não pode criar pasta temporária');
+    if (!MAC) { // on macOS the disk cache is mandatory
     const cacheBytes = fs.existsSync(path.join(base, 'cache')) ? fs.readdirSync(path.join(base, 'cache'), { recursive: true }).map((f) => { try { const st = fs.statSync(path.join(base, 'cache', f)); return st.isFile() ? st.size : 0; } catch { return 0; } }).reduce((a, b) => a + b, 0) : 0;
     assert.strictEqual(cacheBytes, 0, 'modo direto não pode guardar cache no disco');
     console.log('OK: nada gravado no disco local (sem temp e sem cache)');
+    }
   } finally {
     await mounter.unmount();
     await server.close();
