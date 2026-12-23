@@ -8,6 +8,12 @@ and on Windows.
 The drive appears in `~/Tele2Drive`. No macFUSE, no kernel extension, no admin password: rclone serves
 NFS on loopback and macOS mounts it with its own client.
 
+## Download
+
+[**Tele2Drive-mac-0.11.1-arm64.dmg**](https://github.com/Swallow74/Tele2Drive-mac/releases/download/v0.11.1-mac/Tele2Drive-mac-0.11.1-arm64.dmg):
+signed and notarized, Apple Silicon only. Drag the app to Applications. On first run it asks for your own
+Telegram app key (see below). **Beta: do not keep your only copy of anything in it.**
+
 ## Build (macOS 13+, Node.js 22+)
 
 ```bash
@@ -34,7 +40,8 @@ them on first run.
 - While mounted, the drive is reachable by other processes and users of the same Mac through the
   loopback NFS port, which has no password.
 
-The rest of this document is the original README, written for Windows.
+The rest of this document is the original README, written for Windows. Its `.exe` downloads are in the
+[original repository](https://github.com/dimzfrantic/Tele2Drive/releases), not here.
 
 ---
 
