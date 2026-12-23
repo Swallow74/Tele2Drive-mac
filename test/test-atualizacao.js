@@ -37,9 +37,9 @@ assert.strictEqual(A.precisaChecar({}, agora), true);
 assert.strictEqual(A.precisaChecar({ checadoEm: agora - 1000 }, agora), false, 'fresh cache');
 assert.strictEqual(A.precisaChecar({ checadoEm: agora - A.INTERVALO_MS }, agora), true, 'exactly at the interval');
 assert.strictEqual(A.precisaChecar({ checadoEm: agora - A.INTERVALO_MS - 1 }, agora), true, 'past the interval');
-assert.strictEqual(A.INTERVALO_MS, 60 * 60 * 1000, 'default interval is 1 hour');
+assert.strictEqual(A.INTERVALO_MS, 24 * 60 * 60 * 1000, 'default interval is 1 day');
 assert.strictEqual(A.precisaChecar({ checadoEm: agora - 1000 }, agora, 500), true, 'custom interval');
-ok('precisaChecar: no cache -> check, fresh -> skip, 1h -> check again', true);
+ok('precisaChecar: no cache -> check, fresh -> skip, 1 day -> check again', true);
 
 // --- avaliar ---------------------------------------------------------------------------------
 const cache = { tag: 'v0.11.0', url: 'https://github.com/Swallow74/Tele2Drive-mac/releases/tag/v0.11.0' };
@@ -64,6 +64,13 @@ ok('avaliar: offers only newer versions, honours "skip this version", rebuilds a
 (async () => {
   const r = await A.buscarRelease({ fetchJson: async () => ({ tag_name: 'v0.11.0', html_url: 'https://x/y' }) });
   assert.deepStrictEqual(r, { tag: 'v0.11.0', url: 'https://x/y' });
+
+  const zip = 'https://x/Tele2Drive-mac-0.12.0-arm64.zip';
+  const comZip = await A.buscarRelease({ fetchJson: async () => ({ tag_name: 'v0.12.0', html_url: 'https://x/y', assets: [{ name: 'a.dmg', browser_download_url: 'https://x/a.dmg' }, { name: 'Tele2Drive-mac-0.12.0-arm64.zip', browser_download_url: zip }] }) });
+  assert.strictEqual(comZip.zip, zip);
+  assert.strictEqual(A.avaliar({ atual: '0.11.1', cache: comZip }).zip, zip, 'the zip reaches the installer');
+
+  assert.strictEqual(A.avaliar({ atual: '0.11.1', cache: { tag: 'v0.11.2-mac' } }).versao, '0.11.2');
 
   const semUrl = await A.buscarRelease({ fetchJson: async () => ({ tag_name: 'v0.11.0' }) });
   assert.strictEqual(semUrl.url, A.URL_PREFIXO + 'v0.11.0', 'falls back to the release tag url');

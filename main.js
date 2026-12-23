@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, Tray, Menu, shell, safeStorage, nativeImage, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, Tray, Menu, shell, safeStorage, nativeImage, dialog, powerMonitor } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
@@ -8,6 +8,7 @@ const { validarChave } = require('./src/telegram');
 const { spawn, execFile } = require('child_process');
 const { winfspInstalled } = require('./src/mount');
 const atualizacao = require('./src/atualizacao');
+const instalador = require('./src/instalador');
 
 // The public build ships without an app key, so it keeps its own data folder: it can sit next
 // to the personal build without sharing settings, login or index. This must run BEFORE the
@@ -161,6 +162,7 @@ function updateTray(state) {
     { label: 'Open Tele2Drive', click: () => { win.show(); win.focus(); } },
     m ? { label: MAC ? 'Open in Finder' : `Open drive ${m.letter}:`, click: () => abrirUnidade(m.letter) } : { label: 'Mount drive', enabled: state && state.status === 'conectado', click: () => doMount() },
     m ? { label: 'Unmount', click: () => engine.unmount() } : { type: 'separator' },
+    ...(novidade && MAC ? [{ type: 'separator' }, { label: `Update to ${novidade.versao}...`, enabled: !instalando, click: () => oferecer() }] : []),
     { type: 'separator' },
     { label: 'Quit', click: () => quitApp() },
   ]));
@@ -198,20 +200,23 @@ async function doMount(letter) {
   catch (e) { engine.log('Error mounting:', e.message); throw e; }
 }
 
-async function quitApp() {
+/** antes: runs once everything is closed, right before leaving. Resolves to false if the user chose to wait. */
+async function quitApp(antes) {
   const busy = engine && engine.server && [...engine.server.active.values()].some((a) => a.type === 'enviando' || a.type === 'recebendo');
   if (MAC && win && (busy || engine?._filaRclone.length)) win.show(); // the warning is a sheet: invisible on a hidden window
   if (MAC && engine && (busy || engine._filaRclone.length)) {
     // macOS always copies through the disk cache, which survives a quit
     const r = await dialog.showMessageBox(win, { type: 'warning', buttons: ['Wait', 'Quit anyway'], defaultId: 0, cancelId: 0, message: 'Files are still being sent to Telegram', detail: 'They are safe in the cache on this Mac. If you quit now, the upload resumes the next time the drive is mounted.' });
-    if (r.response === 0) return;
+    if (r.response === 0) return false;
   } else if (busy) {
     const r = await dialog.showMessageBox(win, { type: 'warning', buttons: ['Wait', 'Quit anyway'], defaultId: 0, cancelId: 0, title: 'Upload in progress', message: 'Files are being sent to Telegram right now. If you quit, those copies are interrupted and Windows will warn that they did not finish: just copy them again later.' });
-    if (r.response === 0) return;
+    if (r.response === 0) return false;
   }
   quitting = true;
   try { await engine.shutdown(); } catch {}
+  if (antes) antes();
   app.quit();
+  return true;
 }
 
 app.whenReady().then(async () => {
@@ -231,6 +236,8 @@ app.whenReady().then(async () => {
   if (!MAC) tray.on('click', () => { win.show(); win.focus(); }); // macOS: the click opens the menu
   updateTray(engine.state());
   engine.refreshLetters();
+  setTimeout(checarSozinho, 3000);
+  setInterval(checarSozinho, 3600 * 1000);
 
   // reconecta sozinho e monta se estava configurado
   try {
@@ -299,6 +306,7 @@ const LOGIN_ITEM = { path: process.env.PORTABLE_EXECUTABLE_FILE || process.execP
 ipcMain.handle('opcoes', wrap(() => ({
   autoMount: config.autoMount !== false,
   autoStart: app.getLoginItemSettings(LOGIN_ITEM).openAtLogin,
+  atualizacaoAuto: config.atualizacaoAuto !== false,
   cacheSizeGB: config.cacheSizeGB || 10,
   miniaturas: config.miniaturas !== false,
   modoEnvio: config.modoEnvio === 'cache' ? 'cache' : 'direto',
@@ -309,6 +317,7 @@ ipcMain.handle('opcoes', wrap(() => ({
 })));
 ipcMain.handle('salvarOpcoes', wrap(async (o) => {
   if ('autoMount' in o) config.autoMount = !!o.autoMount;
+  if ('atualizacaoAuto' in o) config.atualizacaoAuto = !!o.atualizacaoAuto;
   if ('cacheSizeGB' in o) engine.setCacheSize(o.cacheSizeGB);
   if ('miniaturas' in o) engine.setMiniaturas(o.miniaturas);
   if ('autoStart' in o) app.setLoginItemSettings({ openAtLogin: !!o.autoStart, ...LOGIN_ITEM });
@@ -337,42 +346,98 @@ ipcMain.handle('cifraDesligar', wrap(() => engine.desligarCifra()));
 ipcMain.handle('cifraDesbloquear', wrap((senha) => engine.desbloquearCifra(senha)));
 ipcMain.handle('cifraTrocar', wrap((atual, nova) => engine.trocarSenhaCifra(atual, nova)));
 
-// --- update check (logic lives in src/atualizacao.js) ----------------------------------------
-// Ask GitHub at most once an hour; a failed background attempt still counts as an attempt so
-// a machine that is offline or rate limited does not hammer the API.
-ipcMain.handle('verificarAtualizacao', wrap(async (forcar) => {
+// --- updates (logic in src/atualizacao.js, installation in src/instalador.js) -----------------
+// Same system as the author's other Mac apps: GitHub is asked once a day (an hourly timer, so long sessions are
+// covered too) and a newer release can be installed in place. Windows only gets the link to the release page.
+const bundle = MAC && app.isPackaged ? instalador.bundleDe(process.execPath) : null;
+let novidade = null, podeInstalar = false, instalando = false, checando = null;
+
+function avaliarAtualizacao(ignorarPuladas) {
   const atual = app.getVersion();
-  if (forcar || atualizacao.precisaChecar(config.atualizacao)) {
+  const nova = atualizacao.avaliar({ atual, cache: config.atualizacao, ignorada: ignorarPuladas ? null : config.atualizacaoIgnorada });
+  novidade = nova;
+  if (engine) updateTray(engine.state());
+  return nova ? { disponivel: true, atual, versao: nova.versao, url: nova.url, instalavel: podeInstalar && !!nova.zip } : { disponivel: false, atual };
+}
+
+function consultarRelease() {
+  checando = checando || (async () => {
     try {
-      const r = await atualizacao.buscarRelease();
-      config.atualizacao = { checadoEm: Date.now(), tag: r.tag, url: r.url };
-    } catch (e) {
-      registrar(`update check failed: ${e.message}`);
-      config.atualizacao = { ...(config.atualizacao || {}), checadoEm: Date.now() };
+      config.atualizacao = { checadoEm: Date.now(), ...(await atualizacao.buscarRelease()) };
       saveConfig(config);
-      if (forcar) throw e;
-    }
-    saveConfig(config);
-  }
-  const nova = atualizacao.avaliar({
-    atual,
-    cache: config.atualizacao,
-    ignorada: forcar ? null : config.atualizacaoIgnorada,
+      podeInstalar = await instalador.podeInstalar(bundle);
+    } finally { checando = null; }
+  })();
+  return checando;
+}
+
+async function checarSozinho() {
+  if (config.atualizacaoAuto === false || instalando || !atualizacao.precisaChecar(config.atualizacao)) return;
+  try { await consultarRelease(); } catch (e) { return registrar(`update check failed: ${e.message}`); }
+  const r = avaliarAtualizacao();
+  if (!r.disponivel) return;
+  engine.log('Update available:', r.versao);
+  send('atualizacao', r);
+  // Window open: the banner is enough. Otherwise ask, but never while someone is typing: Return would confirm.
+  if (!MAC || win.isVisible()) return;
+  while (powerMonitor.getSystemIdleTime() < 10) await new Promise((ok) => setTimeout(ok, 3000));
+  if (!win.isVisible()) await oferecer();
+}
+
+async function oferecer() {
+  const nova = novidade;
+  if (!nova || instalando) return;
+  win.show(); // the question is a sheet: a windowless dialog would block this process, which serves the drive
+  const auto = podeInstalar && !!nova.zip;
+  const { response } = await dialog.showMessageBox(win, {
+    type: 'info', message: `Tele2Drive ${nova.versao} is available`, detail: `You have ${app.getVersion()}.`,
+    buttons: [...(auto ? ['Install and Restart'] : []), 'Download Page', 'Later', 'Skip This Version'], defaultId: 0, cancelId: auto ? 2 : 1,
   });
-  return nova ? { disponivel: true, atual, ...nova } : { disponivel: false, atual };
-}));
+  switch (response + (auto ? 0 : 1)) {
+    case 0: await instalarAtualizacao().catch((e) => send('erro', e.message)); break;
+    case 1: await abrirPaginaAtualizacao(); break;
+    case 3: ignorarAtualizacao(nova.versao); send('atualizacao', { disponivel: false }); break;
+  }
+}
 
-ipcMain.handle('ignorarAtualizacao', wrap(async (versao) => {
-  if (!atualizacao.parseVersao(versao)) throw new Error('Unknown version.');
-  config.atualizacaoIgnorada = String(versao);
-  saveConfig(config);
-  return true;
-}));
-
-ipcMain.handle('abrirAtualizacao', wrap(async () => {
+async function abrirPaginaAtualizacao() {
   const url = (config.atualizacao && config.atualizacao.url) || '';
   // never open anything but this project's own release pages
   if (!url.startsWith(`https://github.com/${atualizacao.REPO}/releases/`)) throw new Error('No release page to open yet.');
   await shell.openExternal(url);
+}
+
+/** Downloads, verifies, quits through the usual path (unmount, index saved) and lets the helper swap the app. */
+async function instalarAtualizacao() {
+  if (instalando) return;
+  if (!novidade || !novidade.zip || !podeInstalar) return abrirPaginaAtualizacao();
+  instalando = true;
+  try {
+    engine.log(`Downloading Tele2Drive ${novidade.versao}...`);
+    const pronto = await instalador.preparar(novidade.zip, bundle);
+    const saiu = await quitApp(() => { engine.log('Installing the update and restarting.'); instalador.trocar(pronto, bundle); });
+    if (!saiu) await instalador.apagar(pronto.work); // the user chose to wait for the uploads
+  } catch (e) {
+    engine.log('Update failed:', e.message);
+    await abrirPaginaAtualizacao().catch(() => {});
+    throw new Error(`Update failed. ${e.message} Opening the download page instead.`);
+  } finally { instalando = false; }
+}
+
+function ignorarAtualizacao(versao) {
+  if (!atualizacao.parseVersao(versao)) throw new Error('Unknown version.');
+  config.atualizacaoIgnorada = String(versao);
+  saveConfig(config);
+  avaliarAtualizacao();
   return true;
+}
+
+// forcar: the button in Options. Otherwise the answer comes from the last check, without touching the network.
+ipcMain.handle('verificarAtualizacao', wrap(async (forcar) => {
+  if (forcar) await consultarRelease();
+  else podeInstalar = await instalador.podeInstalar(bundle);
+  return avaliarAtualizacao(forcar);
 }));
+ipcMain.handle('ignorarAtualizacao', wrap(ignorarAtualizacao));
+ipcMain.handle('abrirAtualizacao', wrap(async () => { await abrirPaginaAtualizacao(); return true; }));
+ipcMain.handle('instalarAtualizacao', wrap(async () => { await instalarAtualizacao(); return true; }));

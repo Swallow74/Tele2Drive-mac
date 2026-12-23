@@ -23,7 +23,7 @@
 </header>
 
 <main>
-  <!-- Shown only when GitHub has a release newer than this build (checked at most once an hour). -->
+  <!-- Shown only when GitHub has a release newer than this build (checked once a day). -->
   <div class="aviso atualizacao oculto" id="avisoAtualizacao">
     <span id="txtAtualizacao"></span>
     <button class="prim" id="btBaixarAtualizacao">Download</button>
@@ -174,6 +174,7 @@
     <div class="cartao">
       <label class="chave"><input type="checkbox" id="optAutoMount"> Mount the drive automatically on startup</label>
       <label class="chave"><input type="checkbox" id="optAutoStart"> <span data-mac="Open at login (hidden in the menu bar)">Start with Windows (minimized to the tray)</span></label>
+      <label class="chave"><input type="checkbox" id="optAtualizacao"> Check for updates once a day</label>
       <h2>How copies go to Telegram</h2>
       <label class="chave opcao so-windows"><input type="radio" name="modoEnvio" value="direto"><span><b>Direct upload (recommended)</b><br><small>The file goes straight to Telegram while you copy. Nothing is stored on drive C:. The Windows copy window moves at the real upload pace, so it can take longer.</small></span></label>
       <label class="chave opcao"><input type="radio" name="modoEnvio" value="cache"><span><b>With disk cache</b><br><small data-mac="The copy finishes fast and the upload continues in the background: keep Tele2Drive open until Transfers is empty. Files can be edited right on the drive. While it uploads, the file also takes space in the cache folder.">The copy finishes fast and the upload continues in the background. It also lets you edit files right on the drive (Word, Excel). It uses space in the cache folder.</small></span></label>
@@ -265,7 +266,7 @@
 
 <footer class="rodape">
   <span>Modified by <b>dimzfrantic</b> · Based on Xerife TeleDisco · macOS port by Swallow74</span>
-  <span id="versaoApp">v0.11.1</span>
+  <span id="versaoApp">v0.11.2</span>
 </footer>
 <script type="module" src="app.js"></script>
 </body>

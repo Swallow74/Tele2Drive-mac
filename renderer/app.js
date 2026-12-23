@@ -206,6 +206,7 @@ async function carregarOpcoes() {
   if (!o) return;
   $('optAutoMount').checked = o.autoMount;
   $('optAutoStart').checked = o.autoStart;
+  $('optAtualizacao').checked = o.atualizacaoAuto;
   $('optCache').value = o.cacheSizeGB;
   $('optMiniaturas').checked = o.miniaturas;
   document.querySelectorAll('input[name=modoEnvio]').forEach((r) => { r.checked = r.value === o.modoEnvio; });
@@ -222,7 +223,7 @@ $('btPastaCache').onclick = async () => {
 };
 $('btPastaPadrao').onclick = () => { pastaCacheEscolhida = ''; $('infoPastaCache').textContent = 'Default folder (click Save)'; };
 $('btSalvarOpc').onclick = async () => {
-  const o = { autoMount: $('optAutoMount').checked, autoStart: $('optAutoStart').checked, cacheSizeGB: Number($('optCache').value), miniaturas: $('optMiniaturas').checked, modoEnvio: modoEscolhido(), cachePreviasMB: Number($('optPrevias').value) };
+  const o = { autoMount: $('optAutoMount').checked, autoStart: $('optAutoStart').checked, atualizacaoAuto: $('optAtualizacao').checked, cacheSizeGB: Number($('optCache').value), miniaturas: $('optMiniaturas').checked, modoEnvio: modoEscolhido(), cachePreviasMB: Number($('optPrevias').value) };
   if (pastaCacheEscolhida !== undefined) o.pastaCache = pastaCacheEscolhida;
   const r = await chamar($('btSalvarOpc'), 'salvarOpcoes', o);
   if (!r) return;
@@ -438,14 +439,17 @@ api.aoMudarEstado(render);
 chamar(null, 'estado').then((s) => s && render(s));
 
 // --- newer version banner --------------------------------------------------------------------
-// The main process asks GitHub at most once a day and answers with { disponivel, versao, url }.
-// Nothing is downloaded automatically: the user gets a link to the release page.
+// The main process asks GitHub once a day and answers with { disponivel, versao, url, instalavel }.
+// Nothing is downloaded until the user clicks: Install and restart, or the release page when it cannot be done in place.
 function mostrarAtualizacao(r) {
   const caixa = $('avisoAtualizacao');
-  if (!caixa || !r || !r.disponivel) return;
+  if (!caixa || !r) return;
+  caixa.classList.toggle('oculto', !r.disponivel);
+  if (!r.disponivel) return;
   caixa.dataset.versao = r.versao;
   $('txtAtualizacao').textContent = `Version ${r.versao} is available — you have ${r.atual}.`;
-  caixa.classList.remove('oculto');
+  caixa.dataset.instalavel = r.instalavel ? '1' : '';
+  $('btBaixarAtualizacao').textContent = r.instalavel ? 'Install and restart' : 'Download';
 }
 async function checarAtualizacao(forcar = false, botao = null) {
   const r = await chamar(botao, 'verificarAtualizacao', forcar);
@@ -454,7 +458,14 @@ async function checarAtualizacao(forcar = false, botao = null) {
   if (forcar && !r.disponivel) toast(`You are on the latest version (v${r.atual}).`);
 }
 $('btChecarAtualizacao').onclick = () => checarAtualizacao(true, $('btChecarAtualizacao'));
-$('btBaixarAtualizacao').onclick = () => chamar($('btBaixarAtualizacao'), 'abrirAtualizacao');
+$('btBaixarAtualizacao').onclick = async () => {
+  const bt = $('btBaixarAtualizacao');
+  if (!$('avisoAtualizacao').dataset.instalavel) return chamar(bt, 'abrirAtualizacao');
+  bt.textContent = 'Downloading...';
+  await chamar(bt, 'instalarAtualizacao');
+  bt.textContent = 'Install and restart';
+};
+api.aoAtualizacao(mostrarAtualizacao);
 $('btIgnorarAtualizacao').onclick = async () => {
   const caixa = $('avisoAtualizacao');
   const versao = caixa.dataset.versao;

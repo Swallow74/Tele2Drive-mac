@@ -10,7 +10,7 @@ NFS on loopback and macOS mounts it with its own client.
 
 ## Download
 
-[**Tele2Drive-mac-0.11.1-arm64.dmg**](https://github.com/Swallow74/Tele2Drive-mac/releases/download/v0.11.1-mac/Tele2Drive-mac-0.11.1-arm64.dmg):
+[**Latest release**](https://github.com/Swallow74/Tele2Drive-mac/releases/latest) (take the `.dmg`):
 signed and notarized, Apple Silicon only. Drag the app to Applications. On first run it asks for your own
 Telegram app key (see below). **Beta: do not keep your only copy of anything in it.**
 
@@ -36,6 +36,9 @@ them on first run.
   next mount. A file being uploaded takes its full size on disk, even above the cache limit.
 - `.DS_Store` and `._*` files (tags, extended attributes, resource forks) up to 1 MB stay in memory and
   are lost when the app closes. They never become Telegram messages.
+- **Updates install in place.** GitHub is asked once a day (*Options* turns it off) and *Install and restart*
+  downloads the new version, checks that it is signed by the same developer as the running copy, swaps the app
+  and reopens it. Version 0.11.1 only opens the download page.
 - No thumbnail preloader: Finder makes its own.
 - While mounted, the drive is reachable by other processes and users of the same Mac through the
   loopback NFS port, which has no password.

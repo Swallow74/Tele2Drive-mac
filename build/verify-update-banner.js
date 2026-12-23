@@ -51,6 +51,16 @@ const PROBE = `(async () => {
     versaoEnviada: ignorar && ignorar.args[0],
   };
 
+  // 3b) when the release can be installed in place, the same button does it
+  window.api.__setResposta('verificarAtualizacao', { ok: true, data: { disponivel: true, atual: '0.10.0', versao: '0.12.0', url: 'https://x', instalavel: true } });
+  await checarAtualizacao();
+  window.api.__limparChamadas();
+  out.install = { label: el('btBaixarAtualizacao').textContent };
+  el('btBaixarAtualizacao').click();
+  await new Promise((r) => setTimeout(r, 120));
+  out.install.chamou = window.api.__chamadas().filter((c) => c.canal === 'instalarAtualizacao').length;
+  out.install.pagina = window.api.__chamadas().filter((c) => c.canal === 'abrirAtualizacao').length;
+
   // 4) nothing newer: the banner stays hidden even if it was shown before
   window.api.__setResposta('verificarAtualizacao', { ok: true, data: { disponivel: false, atual: '0.10.0' } });
   await checarAtualizacao();
@@ -84,6 +94,7 @@ app.whenReady().then(async () => {
     offered: { visible: true, mentionsNew: true, mentionsCurrent: true, versaoNoDataset: '0.11.0', downloadVisible: true, skipVisible: true },
     download: { chamou: 1 },
     skip: { hidden: true, chamou: true, versaoEnviada: '0.11.0' },
+    install: { label: 'Install and restart', chamou: 1, pagina: 0 },
     nothingNew: { hidden: true },
   };
 
