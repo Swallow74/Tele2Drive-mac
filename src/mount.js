@@ -43,6 +43,19 @@ async function freeLetters(skip) {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/** Is there a file in this rclone metadata folder that never got to Telegram? */
+async function temPendente(d) {
+  const fsp = fs.promises;
+  try {
+    for (const e of await fsp.readdir(d, { withFileTypes: true, recursive: true })) {
+      if (!e.isFile()) continue;
+      const txt = await fsp.readFile(path.join(e.parentPath || e.path, e.name), 'utf8').catch(() => '');
+      if (/"Dirty":\s*true/.test(txt)) return true;
+    }
+  } catch {}
+  return false;
+}
+
 /**
  * O rclone cria uma pasta de cache por montagem (o endereço muda a cada vez), e as antigas nunca eram
  * reaproveitadas: em versões anteriores isso enchia o disco C:. Apaga as pastas antigas que não têm
@@ -55,16 +68,6 @@ async function limparCacheAntigo(cacheDir, manter) {
   let pastas = [];
   try { pastas = await fsp.readdir(dados); } catch { return r; }
   const tamanho = async (d) => { let t = 0; try { for (const e of await fsp.readdir(d, { withFileTypes: true, recursive: true })) if (e.isFile()) { try { t += (await fsp.stat(path.join(e.parentPath || e.path, e.name))).size; } catch {} } } catch {} return t; };
-  const temPendente = async (d) => {
-    try {
-      for (const e of await fsp.readdir(d, { withFileTypes: true, recursive: true })) {
-        if (!e.isFile()) continue;
-        const txt = await fsp.readFile(path.join(e.parentPath || e.path, e.name), 'utf8').catch(() => '');
-        if (/"Dirty":\s*true/.test(txt)) return true;
-      }
-    } catch {}
-    return false;
-  };
   for (const p of pastas) {
     if (manter && p === manter) continue;
     if (await temPendente(path.join(meta, p))) { r.mantidas++; continue; }
@@ -224,7 +227,8 @@ if (process.platform === 'darwin') {
     winfspInstalled: () => true, // nothing to install: the NFS client is part of macOS
     freeLetters: async () => [],
     limparCacheAntigo,
+    temPendente,
   };
 } else {
-  module.exports = { Mounter, winfspInstalled, freeLetters, driveExists, limparCacheAntigo };
+  module.exports = { Mounter, winfspInstalled, freeLetters, driveExists, limparCacheAntigo, temPendente };
 }

@@ -200,6 +200,7 @@ async function doMount(letter) {
 
 async function quitApp() {
   const busy = engine && engine.server && [...engine.server.active.values()].some((a) => a.type === 'enviando' || a.type === 'recebendo');
+  if (MAC && win && (busy || engine?._filaRclone.length)) win.show(); // the warning is a sheet: invisible on a hidden window
   if (MAC && engine && (busy || engine._filaRclone.length)) {
     // macOS always copies through the disk cache, which survives a quit
     const r = await dialog.showMessageBox(win, { type: 'warning', buttons: ['Wait', 'Quit anyway'], defaultId: 0, cancelId: 0, message: 'Files are still being sent to Telegram', detail: 'They are safe in the cache on this Mac. If you quit now, the upload resumes the next time the drive is mounted.' });
@@ -312,6 +313,7 @@ ipcMain.handle('salvarOpcoes', wrap(async (o) => {
   if ('miniaturas' in o) engine.setMiniaturas(o.miniaturas);
   if ('autoStart' in o) app.setLoginItemSettings({ openAtLogin: !!o.autoStart, ...LOGIN_ITEM });
   saveConfig(config);
+  if (await engine.pastaCacheOcupada(o.pastaCache)) throw new Error('Some files are still waiting to be sent to Telegram. Change the cache folder when Transfers is empty.');
   const remontar = engine.setOpcoesCache({ modoEnvio: o.modoEnvio, cachePreviasMB: o.cachePreviasMB, pastaCache: o.pastaCache });
   if (remontar) {
     const ocupado = engine.server && [...engine.server.active.values()].some((a) => a.type === 'enviando');

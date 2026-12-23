@@ -305,6 +305,7 @@ class TelegramStorage {
         const ref2 = ref || null;
         const msg = await tg.client.sendFile(ref2 ? tg._peerDe(ref2) : tg.peer, {
           file: arq, caption: (caption || '').slice(0, 1000), forceDocument: true,
+          parseMode: false, // the caption is the recovery path: as Markdown, "__init__.py" would become "init.py"
           attributes: [new Api.DocumentAttributeFilename({ fileName: nome })],
         });
         tg._msgCache.set((ref2 ? `${ref2.type}${ref2.id || ''}` : 'tdc') + ':' + msg.id, { msg, at: Date.now() });

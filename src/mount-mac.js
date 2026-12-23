@@ -15,8 +15,17 @@ const { iniciarProxy } = require('./nfs-proxy');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const run = (cmd, args) => new Promise((resolve) => execFile(cmd, args, { timeout: 20000 }, (err, stdout, stderr) => resolve({ ok: !err, out: String(stdout) + String(stderr) })));
 
-/** Asks the mount table, never the mounted folder: touching a dead NFS mount blocks forever. */
-async function isMounted(dir) { return (await run('/sbin/mount', [])).out.includes(` on ${dir} (`); }
+/**
+ * Asks the mount table, never the mounted folder: touching a dead NFS mount blocks forever.
+ * No answer counts as mounted: believing otherwise would kill the server under a live mount.
+ */
+async function isMounted(dir) { const r = await run('/sbin/mount', []); return !r.ok || r.out.includes(` on ${dir} (`); }
+
+/** Outlives this process: if the app crashes or is killed, the mount without its server would freeze Finder. */
+const GUARDA = 'while kill -0 "$1" && kill -0 "$2"; do sleep 1; done; kill -0 "$2" || exit 0; /sbin/umount -f "$3"; kill "$2"; rmdir "$3"';
+function vigiarApp(pid, dir) {
+  spawn('/bin/sh', ['-c', GUARDA, 'tele2drive-guard', String(process.pid), String(pid), dir], { detached: true, stdio: 'ignore' }).on('error', () => {}).unref();
+}
 
 const escutando = (porta) => new Promise((r) => { const s = net.connect(porta, '127.0.0.1', () => { s.destroy(); r(true); }); s.on('error', () => r(false)); });
 
@@ -96,10 +105,12 @@ class MacMounter {
       env: {
         ...process.env, TMPDIR: tmp,
         [REMOTE + 'TYPE']: 'webdav', [REMOTE + 'URL']: `http://127.0.0.1:${port}/`, [REMOTE + 'VENDOR']: 'other', [REMOTE + 'BEARER_TOKEN']: token,
+        [REMOTE + 'ENCODING']: 'BackSlash', // legal in a Mac file name, a folder separator for the index
         RCLONE_RC_USER: 'tele2drive', RCLONE_RC_PASS: rcPass,
       },
     });
     this.proc = proc;
+    if (proc.pid) vigiarApp(proc.pid, this.mountPoint);
     let lastErr = '', exited = false;
     const onData = (d) => { for (const s of d.toString().split(/\r?\n/).map((x) => x.trim()).filter(Boolean)) { lastErr = s; this.log('[rclone]', s); } };
     proc.stdout.on('data', onData);
@@ -154,6 +165,11 @@ class MacMounter {
     if (!this.letter) return false;
     await fs.promises.rm(path.join(this.letter, name), { force: true });
     return true;
+  }
+
+  /** Makes rclone list the server again: it hides what was deleted through it, even if it still exists there. */
+  async reler() {
+    if (this.rc) await fetch(`${this.rc.url}/vfs/forget`, { method: 'POST', headers: { Authorization: this.rc.auth } }).catch(() => {});
   }
 
   async unmount() {

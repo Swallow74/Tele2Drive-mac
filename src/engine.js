@@ -3,10 +3,10 @@
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
-const { IndexStore } = require('./index-store');
+const { IndexStore, keyOf } = require('./index-store');
 const { TelegramStorage } = require('./telegram');
 const { DriveServer } = require('./webdav');
-const { Mounter, winfspInstalled, freeLetters, limparCacheAntigo } = require('./mount');
+const { Mounter, winfspInstalled, freeLetters, limparCacheAntigo, temPendente } = require('./mount');
 const { lerChaveEmbutida } = require('./chave-api');
 const QRCode = require('qrcode');
 const { importarConversas, mesclarIndices, migrarCategorias, reconciliarMensagensPrincipal } = require('./sync');
@@ -51,7 +51,7 @@ class Engine {
     this.index = new IndexStore(path.join(dataDir, 'indice.json'));
     this.server = null;
     this.mounter = new Mounter({ rclonePath, cacheDir: path.join(this._pastaCache(), 'cache'), log: this.log });
-    this.mounter.onUnexpectedExit = () => { this.miniaturas.parar(); this._pararFilaRclone(); this.log('The drive was unmounted unexpectedly.'); this._emit(); };
+    this.mounter.onUnexpectedExit = () => { this.miniaturas.parar(); this._pararFilaRclone(); if (this.status === 'montado') this.status = 'conectado'; this.log('The drive was unmounted unexpectedly.'); this._emit(); };
     this.miniaturas = new Miniaturas({ dir: dataDir, index: this.index, letra: () => (this.mounter.mode === 'rclone' ? this.mounter.letter : null), log: this.log, onChange: () => this._emit() });
     this.user = null;
     // reconectando | desconectado | aguardando-qr | aguardando-codigo | aguardando-senha | conectado | montado
@@ -134,12 +134,25 @@ class Engine {
     // rclone retry, so drop the cached file too; one click cancels the upload for good.
     if (this.config.modoEnvio === 'cache' && this.mounter.rc && t.path) {
       try {
-        await this.mounter.cancelarPendente(t.path.replace(/^\//, ''));
+        await this._descartarPendente(t.path.replace(/^\//, ''));
         this.log('Upload cancelled:', t.path);
       } catch (e) { this.log('Could not cancel', t.path, '-', e.message); }
       setTimeout(() => { this._atualizarFilaRclone(); }, 300);
     }
     return true;
+  }
+
+  /**
+   * The only way to drop a file from rclone's queue is deleting it from the drive. When it was an edit of
+   * a file that is already on Telegram, that delete must not reach the stored version.
+   */
+  async _descartarPendente(nome) {
+    const s = this.server, k = keyOf('/' + nome);
+    const manter = s && s.preservar && s.index.get(k);
+    if (manter) s.preservar.add(k);
+    try { await this.mounter.cancelarPendente(nome); }
+    finally { if (manter) s.preservar.delete(k); }
+    if (manter && this.mounter.reler) await this.mounter.reler();
   }
 
   /** Cache mode: abort an in-flight PUT for this path, then drop the file from the rclone cache. */
@@ -150,7 +163,7 @@ class Engine {
       }
     }
     try {
-      await this.mounter.cancelarPendente(nome);
+      await this._descartarPendente(nome);
     } catch (e) {
       this.log('Could not cancel', nome, '-', e.message);
       return false;
@@ -666,7 +679,13 @@ class Engine {
     this.log('Local server ready on port', this.server.port);
   }
 
-  async mount(letter) {
+  /** One at a time: a second mount would kill the rclone of the first, and a quit would leave it behind. */
+  mount(letter) {
+    if (!this._montando) this._montando = this._montar(letter).finally(() => { this._montando = null; });
+    return this._montando;
+  }
+
+  async _montar(letter) {
     if (!this.server) throw new Error('Sign in to Telegram first.');
     if (this.mounter.letter) return this.state();
     if (letter) { this.config.letter = letter; this.saveConfig(this.config); }
@@ -708,6 +727,7 @@ class Engine {
   }
 
   async unmount() {
+    if (this._montando) await this._montando.catch(() => {});
     this.miniaturas.parar();
     this._pararFilaRclone();
     await this.mounter.unmount();
@@ -735,6 +755,12 @@ class Engine {
     this.config.cacheSizeGB = Math.max(1, Math.min(500, Number(gb) || 10));
     this.saveConfig(this.config);
     this._emit();
+  }
+
+  /** Files still waiting in the current cache folder would never be sent after moving to another one. */
+  async pastaCacheOcupada(nova) {
+    if (nova === undefined || (this.config.pastaCache || '') === (nova || '')) return false;
+    return temPendente(path.join(this.mounter.cacheDir, 'vfsMeta'));
   }
 
   /**
@@ -792,7 +818,11 @@ class Engine {
       try {
         const remoto = await this.tg.findLatestIndex(this.config.lastBackupMsgId);
         if (remoto && !remoto.igual) this._aplicarRemoto(remoto);
-      } catch (e) { this.log('Could not check the channel index:', e.message); }
+      } catch (e) {
+        // saving anyway could replace a good index with this one (empty, if the restore failed too)
+        if (!this._parando) this._scheduleBackup();
+        throw e;
+      }
       const old = this.config.lastBackupMsgId;
       const json = this.index.toJSON();
       const id = await this.tg.backupIndex(json);
@@ -820,6 +850,7 @@ class Engine {
 
   async shutdown() {
     this._pararTimers();
+    if (this._montando) await this._montando.catch(() => {});
     this.miniaturas.parar();
     await this.mounter.unmount().catch(() => {});
     if (this.index.rev && this._backupTimer) { clearTimeout(this._backupTimer); this._backupTimer = null; await this.backupNow().catch(() => {}); }

@@ -5,7 +5,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { norm, parentOf, baseOf, tagParte: tagMsg } = require('./index-store');
+const { norm, keyOf, parentOf, baseOf, tagParte: tagMsg } = require('./index-store');
 
 const PART_SIZE = 1900 * 1024 * 1024; // abaixo do limite de 2 GB por arquivo do Telegram
 const FAKE_TOTAL = 1024 ** 5; // 1 PB: o Windows mostra a unidade como "infinita"
@@ -47,6 +47,7 @@ class DriveServer {
     this.port = 0;
     this.carenciaApagar = 2 * 60 * 1000; // versão antiga de um arquivo substituído: apaga depois de 2 min
     this.lixo = new Map(); // lower-case path -> {path, type, size, mtime, data} (see LIXO_MAC)
+    this.preservar = new Set(); // keys whose DELETE only drops rclone's cached copy (cancelled edit)
     this.active = new Map(); // id -> {type, name, done, total}
     // Direct mode: after the user cancels from the app, rclone retries the same PUT. Remember the
     // path briefly so the retry is refused (403, not retried) instead of quietly uploading the file.
@@ -432,6 +433,7 @@ class DriveServer {
   }
 
   async _delete(req, res, p) {
+    if (this.preservar.has(keyOf(p))) { res.writeHead(204); return res.end(); }
     const manter = this.ganchos.antesDeApagar ? this.ganchos.antesDeApagar(p) : false;
     const removed = this.index.remove(p);
     this._lixoDaPasta(p, null);
