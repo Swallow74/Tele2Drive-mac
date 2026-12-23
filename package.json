@@ -13,6 +13,7 @@
     "dist": "npm run dist:personal && npm run dist:public",
     "vendor:mac": "bash build/vendor-mac.sh",
     "dist:mac": "npm run vendor:mac && electron-builder --mac dmg --arm64 -c.compression=normal -c.mac.timestamp=none",
+    "release:mac": "npm run vendor:mac && APPLE_KEYCHAIN_PROFILE=${NOTARY_PROFILE:-dev-notary} electron-builder --mac dmg --arm64 -c.compression=normal -c.mac.notarize=true -c.dmg.sign=true && bash build/notarizar-dmg.sh",
     "clean": "node build/limpar.js",
     "dist:personal": "node build/limpar-dist.js && electron-builder --win nsis portable && node build/limpar-dist.js && node build/limpar.js",
     "dist:public": "node build/limpar-dist.js && electron-builder --win nsis portable --config build/public.config.js && node build/limpar-dist.js && node build/limpar.js"
